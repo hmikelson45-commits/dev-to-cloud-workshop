@@ -21,3 +21,53 @@ backend/uploads/
 # OS & editor files
 .DS_Store
 Thumbs.db
+
+# Python and local databases
+.venv/
+__pycache__/
+*.pyc
+*.db
+*.sqlite
+*.sqlite3
+
+# Node dependencies and builds
+node_modules/
+.next/
+out/
+dist/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Local uploads and backups
+backend/uploads/
+
+# Python and local databases
+.venv/
+__pycache__/
+*.pyc
+*.db
+*.sqlite
+*.sqlite3
+
+# Node dependencies and builds
+node_modules/
+.next/
+out/
+dist/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Local uploads and backups
+backend/uploads/
+
+# Temporary backup files
+*.backup
+*.backup.*
+backend/BACKUP_BEFORE_OWNER_FIX_*/
+

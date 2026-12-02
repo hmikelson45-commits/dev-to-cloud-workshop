@@ -1,0 +1,41 @@
+const API_BASE =
+    process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+export class ApiError extends Error {
+    constructor(
+        public status: number,
+        message: string,
+    ) {
+        super(message);
+        this.name = "ApiError";
+    }
+}
+
+export async function apiFetch<T>(
+    path: string,
+    options: RequestInit = {},
+): Promise<T> {
+    const isFormData = options.body instanceof FormData;
+
+    const response = await fetch(`${API_BASE}${path}`, {
+        ...options,
+        headers: {
+            ...(isFormData ? {} : { "Content-Type": "application/json" }),
+            ...options.headers,
+        },
+        credentials: "include",
+    });
+
+    if (!response.ok) {
+        throw new ApiError(
+            response.status,
+            `API request failed: ${response.status}`,
+        );
+    }
+
+    if (response.status === 204) {
+        return undefined as T;
+    }
+
+    return response.json();
+}
