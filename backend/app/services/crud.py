@@ -1,7 +1,7 @@
 ﻿from typing import Any, Dict
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.dependencies import get_current_user
 
@@ -100,7 +100,7 @@ def make_router(collection_name: str):
 
         return serialize(doc)
 
-    @router.delete("/{item_id}")
+    @router.delete("/{item_id}", status_code=204)
     async def delete_item(
         item_id: str,
         current_user: dict = Depends(get_current_user),
@@ -116,6 +116,7 @@ def make_router(collection_name: str):
         if result.deleted_count == 0:
             raise HTTPException(status_code=404, detail="Item not found")
 
-        return {"message": "Deleted successfully"}
+        return Response(status_code=204)
 
     return router
+

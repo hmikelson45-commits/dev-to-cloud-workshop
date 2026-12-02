@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { ApiError, apiFetch } from "@/lib/api";
 import {
   Calendar,
   CheckCircle2,
@@ -37,80 +39,21 @@ import type { Task, TaskPriority, TaskStatus } from "@/types/workspace";
 
 type StatusFilter = "all" | "pending" | "completed";
 
-const INITIAL_TASKS: Task[] = [
-  {
-    id: "task-1",
-    title: "Complete frontend layout & sidebar navigation",
-    description:
-      "Verify responsive sidebar navigation, header links, and shared workspace shell across all routes.",
-    status: "done",
-    priority: "high",
-    due_date: "2026-12-01",
-    owner_id: "demo-user",
-    created_at: "2026-11-29T09:00:00Z",
-    updated_at: "2026-12-01T10:00:00Z",
-  },
-  {
-    id: "task-2",
-    title: "Build interactive Tasks page UI",
-    description:
-      "Add search bar, status filter tabs, completion checkboxes, and an Add Task modal using shadcn/ui.",
-    status: "in_progress",
-    priority: "high",
-    due_date: "2026-12-02",
-    owner_id: "demo-user",
-    created_at: "2026-11-30T11:30:00Z",
-    updated_at: "2026-12-01T14:00:00Z",
-  },
-  {
-    id: "task-3",
-    title: "Review Data Structures lecture notes",
-    description:
-      "Go through balanced binary search trees, heap operations, and time complexity trade-offs.",
-    status: "todo",
-    priority: "medium",
-    due_date: "2026-12-03",
-    owner_id: "demo-user",
-    created_at: "2026-12-01T08:15:00Z",
-    updated_at: "2026-12-01T08:15:00Z",
-  },
-  {
-    id: "task-4",
-    title: "Draft FastAPI task endpoint specification",
-    description:
-      "Document request/response schemas for GET, POST, PATCH, and DELETE /api/tasks routes.",
-    status: "todo",
-    priority: "medium",
-    due_date: "2026-12-05",
-    owner_id: "demo-user",
-    created_at: "2026-12-01T12:00:00Z",
-    updated_at: "2026-12-01T12:00:00Z",
-  },
-  {
-    id: "task-5",
-    title: "Prepare workshop demo checklist",
-    description:
-      "List sample user flows to verify before deploying the Expert Assistant workspace to the cloud.",
-    status: "done",
-    priority: "low",
-    due_date: "2026-11-30",
-    owner_id: "demo-user",
-    created_at: "2026-11-28T16:45:00Z",
-    updated_at: "2026-11-30T18:20:00Z",
-  },
-  {
-    id: "task-6",
-    title: "Organize cloud deployment environment variables",
-    description:
-      "Check .env.example entries for database URI, JWT secret, and frontend API base URL.",
-    status: "todo",
-    priority: "low",
-    due_date: "2026-12-07",
-    owner_id: "demo-user",
-    created_at: "2026-12-01T17:10:00Z",
-    updated_at: "2026-12-01T17:10:00Z",
-  },
-];
+type ApiTask = Omit<Task, "id"> & {
+  _id?: string;
+  id?: string;
+};
+
+function normalizeTask(task: ApiTask): Task {
+  const id = task.id ?? task._id;
+
+  if (!id) {
+    throw new Error("The server returned a task without an ID.");
+  }
+
+  return { ...task, id };
+}
+
 
 const PRIORITY_STYLES: Record<
   TaskPriority,
@@ -166,7 +109,56 @@ function formatDueDate(dueDate?: string | null): string {
 }
 
 export default function TasksPage() {
-  const [tasks, setTasks] = useState<Task[]>(INITIAL_TASKS);
+  const router = useRouter();
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [apiError, setApiError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadTasks() {
+      try {
+        setApiError("");
+
+        // Verify the user's HttpOnly session first.
+        await apiFetch<{ id: string }>("/api/auth/me");
+
+        if (!active) return;
+
+        setIsAuthenticated(true);
+
+        // Load tasks only after successful authentication.
+        const response = await apiFetch<ApiTask[]>("/api/tasks/");
+
+        if (active) {
+          setTasks(response.map(normalizeTask));
+        }
+      } catch (error) {
+        if (!active) return;
+
+        if (error instanceof ApiError && error.status === 401) {
+          setIsAuthenticated(false);
+          router.replace("/auth");
+          return;
+        }
+
+        setApiError(
+          error instanceof Error ? error.message : "Could not load tasks.",
+        );
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    }
+
+    void loadTasks();
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
@@ -214,23 +206,46 @@ export default function TasksPage() {
     });
   }, [tasks, searchQuery, statusFilter]);
 
-  function handleToggleComplete(taskId: string, checked: boolean) {
-    const now = new Date().toISOString();
-    setTasks((prev) =>
-      prev.map((task) =>
-        task.id === taskId
-          ? {
-              ...task,
-              status: checked ? "done" : "todo",
-              updated_at: now,
-            }
-          : task,
-      ),
-    );
+  async function handleToggleComplete(taskId: string, checked: boolean) {
+    try {
+      setApiError("");
+
+      const updatedTask = await apiFetch<ApiTask>(
+        `/api/tasks/${taskId}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            status: checked ? "done" : "todo",
+            updated_at: new Date().toISOString(),
+          }),
+        },
+      );
+
+      const savedTask = normalizeTask(updatedTask);
+      setTasks((prev) =>
+        prev.map((task) => task.id === taskId ? savedTask : task),
+      );
+    } catch (error) {
+      setApiError(
+        error instanceof Error ? error.message : "Could not update task.",
+      );
+    }
   }
 
-  function handleDeleteTask(taskId: string) {
-    setTasks((prev) => prev.filter((task) => task.id !== taskId));
+  async function handleDeleteTask(taskId: string) {
+    try {
+      setApiError("");
+
+      await apiFetch<{ message: string }>(`/api/tasks/${taskId}`, {
+        method: "DELETE",
+      });
+
+      setTasks((prev) => prev.filter((task) => task.id !== taskId));
+    } catch (error) {
+      setApiError(
+        error instanceof Error ? error.message : "Could not delete task.",
+      );
+    }
   }
 
   function resetForm() {
@@ -247,8 +262,9 @@ export default function TasksPage() {
     setIsAddDialogOpen(true);
   }
 
-  function handleAddTask(event: FormEvent<HTMLFormElement>) {
+  async function handleAddTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     const trimmedTitle = newTitle.trim();
 
     if (!trimmedTitle) {
@@ -257,21 +273,31 @@ export default function TasksPage() {
     }
 
     const now = new Date().toISOString();
-    const createdTask: Task = {
-      id: `task-${Date.now()}`,
-      title: trimmedTitle,
-      description: newDescription.trim() || null,
-      status: newStatus,
-      priority: newPriority,
-      due_date: newDueDate || null,
-      owner_id: "demo-user",
-      created_at: now,
-      updated_at: now,
-    };
 
-    setTasks((prev) => [createdTask, ...prev]);
-    setIsAddDialogOpen(false);
-    resetForm();
+    try {
+      setApiError("");
+
+      const createdTask = await apiFetch<ApiTask>("/api/tasks/", {
+        method: "POST",
+        body: JSON.stringify({
+          title: trimmedTitle,
+          description: newDescription.trim() || null,
+          status: newStatus,
+          priority: newPriority,
+          due_date: newDueDate || null,
+          created_at: now,
+          updated_at: now,
+        }),
+      });
+
+      setTasks((prev) => [normalizeTask(createdTask), ...prev]);
+      setIsAddDialogOpen(false);
+      resetForm();
+    } catch (error) {
+      setApiError(
+        error instanceof Error ? error.message : "Could not create task.",
+      );
+    }
   }
 
   function handleClearFilters() {
@@ -279,6 +305,21 @@ export default function TasksPage() {
     setStatusFilter("all");
   }
 
+  if (!isAuthenticated) {
+    return (
+      <div className="mx-auto max-w-md py-12 text-center">
+        <p className="text-sm text-slate-600">
+          {apiError || "Checking your account..."}
+        </p>
+        <a
+          href="/auth"
+          className="mt-4 inline-block text-sm font-medium text-blue-600 hover:underline"
+        >
+          Go to sign in
+        </a>
+      </div>
+    );
+  }
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -303,7 +344,7 @@ export default function TasksPage() {
 
       {/* Summary Stats */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Card className="rounded-2xl border border-slate-200/80 bg-white py-4 shadow-sm ring-0">
+        <Card className="rounded-2xl border border-slate-200/80 bg-card py-4 shadow-sm ring-0">
           <CardContent className="flex items-center justify-between px-5">
             <div>
               <p className="text-sm font-medium text-slate-500">Total Tasks</p>
@@ -317,7 +358,7 @@ export default function TasksPage() {
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl border border-slate-200/80 bg-white py-4 shadow-sm ring-0">
+        <Card className="rounded-2xl border border-slate-200/80 bg-card py-4 shadow-sm ring-0">
           <CardContent className="flex items-center justify-between px-5">
             <div>
               <p className="text-sm font-medium text-slate-500">Pending</p>
@@ -331,7 +372,7 @@ export default function TasksPage() {
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl border border-slate-200/80 bg-white py-4 shadow-sm ring-0">
+        <Card className="rounded-2xl border border-slate-200/80 bg-card py-4 shadow-sm ring-0">
           <CardContent className="flex items-center justify-between px-5">
             <div>
               <p className="text-sm font-medium text-slate-500">Completed</p>
@@ -347,7 +388,7 @@ export default function TasksPage() {
       </section>
 
       {/* Search & Filter Controls */}
-      <section className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <section className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-sm">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
           <Input
@@ -356,7 +397,7 @@ export default function TasksPage() {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search tasks by title or description..."
             aria-label="Search tasks"
-            className="h-9 rounded-xl border-slate-200 bg-slate-50/70 pr-8 pl-9 text-sm focus-visible:bg-white"
+            className="h-9 rounded-xl border-slate-200 bg-muted/70 pr-8 pl-9 text-sm focus-visible:bg-card"
           />
           {searchQuery && (
             <button
@@ -398,10 +439,25 @@ export default function TasksPage() {
         </Tabs>
       </section>
 
+      {apiError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+        >
+          {apiError}
+        </div>
+      )}
+
+      {isLoading && (
+        <p className="py-4 text-center text-sm text-slate-500">
+          Loading your tasks...
+        </p>
+      )}
+
       {/* Task List */}
       <section className="space-y-3" aria-label="Task list">
-        {filteredTasks.length === 0 ? (
-          <Card className="rounded-2xl border border-dashed border-slate-300 bg-white py-10 shadow-none ring-0">
+        {!isLoading && filteredTasks.length === 0 ? (
+          <Card className="rounded-2xl border border-dashed border-slate-300 bg-card py-10 shadow-none ring-0">
             <CardContent className="flex flex-col items-center justify-center px-6 text-center">
               <div className="rounded-full bg-slate-100 p-3 text-slate-500">
                 <ListTodo className="size-6" />
@@ -443,7 +499,7 @@ export default function TasksPage() {
             return (
               <Card
                 key={task.id}
-                className="rounded-2xl border border-slate-200/80 bg-white py-4 shadow-sm ring-0 transition-colors hover:border-slate-300"
+                className="rounded-2xl border border-slate-200/80 bg-card py-4 shadow-sm ring-0 transition-colors hover:border-slate-300"
               >
                 <CardContent className="flex items-start gap-3.5 px-5 sm:gap-4">
                   <div className="pt-0.5">
@@ -530,8 +586,7 @@ export default function TasksPage() {
               Add New Task
             </DialogTitle>
             <DialogDescription>
-              Create a task in your local workspace. Backend sync will be added
-              later.
+              Create and save a task to your workspace.
             </DialogDescription>
           </DialogHeader>
 
@@ -658,3 +713,4 @@ export default function TasksPage() {
     </div>
   );
 }
+
