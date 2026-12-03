@@ -12,6 +12,13 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = "uploads"
     COOKIE_SECURE: bool = False
 
+    # Optional Gemini configuration
+    GEMINI_API_KEY: str | None = None
+    GEMINI_TEXT_MODEL: str = "gemini-4-hydrogen"
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-2"
+    GEMINI_TIMEOUT_MS: int = 30000
+    GEMINI_MAX_RETRIES: int = 3
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8"

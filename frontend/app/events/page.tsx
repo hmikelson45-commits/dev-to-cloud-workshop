@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -78,7 +78,11 @@ export default function EventsPage() {
   }, []);
 
   useEffect(() => {
-    void loadEvents();
+    const timer = window.setTimeout(() => {
+      void loadEvents();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [loadEvents]);
 
   function resetForm() {

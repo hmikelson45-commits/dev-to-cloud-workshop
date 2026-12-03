@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -52,7 +52,11 @@ export default function NotesPage() {
   }, []);
 
   useEffect(() => {
-    void loadNotes();
+    const timer = window.setTimeout(() => {
+      void loadNotes();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [loadNotes]);
 
   function resetForm() {

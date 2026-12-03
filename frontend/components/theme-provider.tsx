@@ -1,7 +1,8 @@
-﻿"use client";
+"use client";
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -28,16 +29,25 @@ function applyTheme(theme: Theme) {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>("light");
+  const [initialized, setInitialized] = useState(false);
 
   useEffect(() => {
-    const stored = localStorage.getItem("workspace-theme");
+    const timer = window.setTimeout(() => {
+      const stored = localStorage.getItem("workspace-theme");
 
-    if (stored === "light" || stored === "dark" || stored === "system") {
-      setThemeState(stored);
-    }
+      if (stored === "light" || stored === "dark" || stored === "system") {
+        setThemeState(stored);
+      }
+
+      setInitialized(true);
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
+    if (!initialized) return;
+
     applyTheme(theme);
     localStorage.setItem("workspace-theme", theme);
 
@@ -48,11 +58,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
     media.addEventListener("change", handleChange);
     return () => media.removeEventListener("change", handleChange);
-  }, [theme]);
+  }, [theme, initialized]);
 
-  function setTheme(value: Theme) {
+  const setTheme = useCallback((value: Theme) => {
     setThemeState(value);
-  }
+  }, []);
 
   return (
     <ThemeContext.Provider value={{ theme, setTheme }}>

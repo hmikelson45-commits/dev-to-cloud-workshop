@@ -64,3 +64,7 @@ app.include_router(auth_router)
 
 from app.routers.documents import router as documents_router
 app.include_router(documents_router)
+
+
+from app.routers import rag
+app.include_router(rag.router)
